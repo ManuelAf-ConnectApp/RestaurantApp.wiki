@@ -1,99 +1,98 @@
 # RestaurantApp Wiki
 
-> Contenido pensado para pegarse como página `Home` de la Wiki de GitHub del repositorio
-> (`https://github.com/ManuelAf-ConnectApp/RestaurantApp/wiki`), o para usarse como base al
-> clonar `RestaurantApp.wiki.git` y dividirlo en páginas independientes (una por cada sección
-> `##` de este documento). Mantenlo sincronizado con `README.md`: el README es la puerta de
-> entrada rápida para quien clona el repo, esta Wiki es la referencia extendida (arquitectura,
-> decisiones, troubleshooting).
+> Content intended to be pasted into the repository's GitHub Wiki `Home` page
+> (`https://github.com/ManuelAf-ConnectApp/RestaurantApp/wiki`), or used as a base when
+> cloning `RestaurantApp.wiki.git` and splitting it into standalone pages (one per `##`
+> section in this document). Keep it in sync with `README.md`: the README is the quick entry
+> point for anyone cloning the repository, while this Wiki is the extended reference
+> (architecture, decisions, troubleshooting).
 
-## Índice
+## Table of contents
 
-- [Visión general](#visión-general)
-- [Arquitectura](#arquitectura)
-- [Módulos y grafo de dependencias](#módulos-y-grafo-de-dependencias)
-- [Stack tecnológico](#stack-tecnológico)
-- [Calidad de código](#calidad-de-código)
-- [Puesta en marcha](#puesta-en-marcha)
-- [Pipeline de release](#pipeline-de-release)
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Modules and dependency graph](#modules-and-dependency-graph)
+- [Technology stack](#technology-stack)
+- [Code quality](#code-quality)
+- [Getting started](#getting-started)
+- [Release pipeline](#release-pipeline)
 - [Troubleshooting](#troubleshooting)
-- [Glosario de specs](#glosario-de-specs)
+- [Specs glossary](#specs-glossary)
 
-## Visión general
+## Overview
 
-RestaurantApp es un proyecto **Kotlin Multiplatform (KMP)** con **Arquitectura Limpia** + **MVI
-(Model-View-Intent)**, dirigido a **Android** e **iOS** con **Compose Multiplatform** como capa
-de UI compartida. El objetivo es demostrar una arquitectura escalable y mantenible para
-desarrollo cross-platform, con una única base de código para la mayor parte de la lógica.
+RestaurantApp is a **Kotlin Multiplatform (KMP)** project using **Clean Architecture** + **MVI
+(Model-View-Intent)**, targeting **Android** and **iOS** with **Compose Multiplatform** as its
+shared UI layer. Its goal is to demonstrate a scalable, maintainable cross-platform
+architecture, with a single codebase for most of the logic.
 
-## Arquitectura
+## Architecture
 
-El proyecto sigue una Arquitectura Limpia dividida en un módulo Gradle por feature/capa
-(`specs/002-feature-modularization`, `specs/003-decentralize-domain-data-di`), en vez de en
-cuatro módulos monolíticos. El grafo de dependencias permitido entre ellos se fuerza en
-build-time — ver [Módulos y grafo de dependencias](#módulos-y-grafo-de-dependencias).
+The project follows Clean Architecture, split into one Gradle module per feature/layer
+(`specs/002-feature-modularization`, `specs/003-decentralize-domain-data-di`) instead of four
+monolithic modules. The allowed dependency graph is enforced at build time — see
+[Modules and dependency graph](#modules-and-dependency-graph).
 
-### 1. `:domain` — lógica de negocio pura
-- Kotlin puro: sin código específico de plataforma, sin dependencias de otras capas.
-- **Modelos**: estructuras de datos usadas en toda la app (p. ej. `User`).
-- **Repositorios**: definiciones de interfaz para operaciones de datos.
-- **Casos de uso**: una clase por regla de negocio (`LoginUseCase`, `RegisterUseCase`, …).
+### 1. `:domain` — pure business logic
+- Pure Kotlin: no platform-specific code and no dependencies on other layers.
+- **Models**: data structures used throughout the app (for example, `User`).
+- **Repositories**: interface definitions for data operations.
+- **Use cases**: one class per business rule (`LoginUseCase`, `RegisterUseCase`, …).
 
-### 2. `:core:*` — infraestructura transversal
-Bloques de construcción orientados a plataforma sin lógica de negocio propia. Solo pueden
-depender de `domain`; de ellos dependen `data:*`/`composeApp` (nunca `feature:*` directamente,
-salvo `:core:mvi`):
-- **`:core:network`** — configuración compartida del `HttpClient` de Ktor.
-- **`:core:storage`** — almacenamiento seguro clave/valor respaldado por KVault.
-- **`:core:database`** — factoría del `SqlDriver` de SQLDelight que respalda la caché offline.
-- **`:core:analytics`** — puente Sentry Android/iOS (`initSentry`, `trackEvent`, `setTag`).
-- **`:core:mvi`** — contratos MVI compartidos (`State`/`Intent`/`Effect`/`ViewModel`) sobre los
-  que se construye cada pantalla `feature:*`.
+### 2. `:core:*` — cross-cutting infrastructure
+Platform-oriented building blocks with no business logic of their own. They may only depend on
+`domain`; they are depended on by `data:*`/`composeApp` (never directly by `feature:*`, except
+for `:core:mvi`):
+- **`:core:network`** — shared Ktor `HttpClient` configuration.
+- **`:core:storage`** — secure KVault-backed key/value storage.
+- **`:core:database`** — SQLDelight `SqlDriver` factory backing the offline cache.
+- **`:core:analytics`** — Android/iOS Sentry bridge (`initSentry`, `trackEvent`, `setTag`).
+- **`:core:mvi`** — shared MVI contracts (`State`/`Intent`/`Effect`/`ViewModel`) used to build
+  each `feature:*` screen.
 
-### 3. `:data:*` — infraestructura, una por dominio
-Cada uno posee su(s) implementación(es) de repositorio, data sources y mappers, y solo puede
-depender de `domain` y `core:*` — nunca de otro `data:*`:
-- **`:data:auth`** — login/registro/olvido de contraseña sobre Ktor, más persistencia de
-  sesión respaldada por KVault.
-- **`:data:orders`** — repositorio de pedidos, offline-first: se sirve primero desde caché
-  local SQLDelight, se refresca en segundo plano desde red.
-- **`:data:analytics`** — almacenamiento de consentimiento de analítica e implementación de
-  `AnalyticsReporter` respaldada por `:core:analytics`.
+### 3. `:data:*` — infrastructure, one module per domain
+Each module owns its repository implementation(s), data sources, and mappers, and may only
+depend on `domain` and `core:*` — never on another `data:*` module:
+- **`:data:auth`** — Ktor-backed login, registration, and password recovery, plus
+  KVault-backed session persistence.
+- **`:data:orders`** — offline-first order repository: it serves local SQLDelight cache first,
+  then refreshes it from the network in the background.
+- **`:data:analytics`** — analytics-consent storage and a `:core:analytics`-backed
+  `AnalyticsReporter` implementation.
 
-No hay backend desplegado/conectado por este proyecto en sí; el `baseUrl` de `AuthService` se
-inyecta vía DI y se espera que apunte a un backend real cuando exista uno. Las excepciones
-HTTP/Ktor se mapean a la jerarquía sellada tipada `domain.model.AuthError`.
+This project does not deploy or connect to a backend itself; `AuthService`'s `baseUrl` is
+injected through DI and is expected to point to a real backend when one exists. HTTP/Ktor
+exceptions are mapped to the typed sealed `domain.model.AuthError` hierarchy.
 
-### 4. `:presentation` — shell de UI compartido
-Navegación cross-feature (`NavigationRoute`/`NavigationScreen`) y el `MainScreen`/
-`MainViewModel` de nivel superior que la aloja. Solo depende de `domain` y `commonResources`.
+### 4. `:presentation` — shared UI shell
+Cross-feature navigation (`NavigationRoute`/`NavigationScreen`) and the top-level `MainScreen`/
+`MainViewModel` that hosts it. It only depends on `domain` and `commonResources`.
 
-### 5. `:feature:*` — un módulo por pantalla/flujo
+### 5. `:feature:*` — one module per screen/flow
 `splash`, `login`, `register`, `forgot_password`, `home`, `settings`, `profile`,
-`edit_profile`, `orders`, `privacy_policy` — cada uno una pantalla MVI autocontenida
-(`State`/`Intent`/`Effect`/`ViewModel`/Composable) con su propio módulo Koin. Cada `feature:*`
-solo depende de `domain`, `commonResources` y `core:mvi` — nunca de otro `feature:*` ni
-directamente de ningún `data:*`.
+`edit_profile`, `orders`, `privacy_policy` — each is a self-contained MVI screen
+(`State`/`Intent`/`Effect`/`ViewModel`/Composable) with its own Koin module. Each `feature:*`
+only depends on `domain`, `commonResources`, and `core:mvi` — never on another `feature:*` or
+directly on any `data:*` module.
 
 ### 6. `:commonResources`
-Strings y design tokens compartidos (`TokenResources`), consumidos por cada `feature:*` y por
-`presentation`.
+Shared strings and design tokens (`TokenResources`), consumed by every `feature:*` module and
+by `presentation`.
 
-### 7. `:composeApp` y `:androidApp` — puntos de entrada de plataforma
+### 7. `:composeApp` and `:androidApp` — platform entry points
 
-`:composeApp` conserva la composición KMP, conecta cada módulo Koin de `data:*`/`feature:*`
-(`di.kt`) y expone el framework iOS con su `ViewController`. `:androidApp` es el launcher Android
-con el `Activity`, manifest y empaquetado, y solo depende de `:composeApp`.
+`:composeApp` owns the KMP composition, wires every `data:*`/`feature:*` Koin module (`di.kt`),
+and exposes the iOS framework with its `ViewController`. `:androidApp` is the Android launcher,
+containing the `Activity`, manifest, and packaging, and only depends on `:composeApp`.
 
-## Módulos y grafo de dependencias
+## Modules and dependency graph
 
-El grafo anterior no es solo convención — `specs/013-enforce-module-boundaries` añadió una
-tarea de build `verifyModuleBoundaries` (reglas definidas una vez en
-`build-logic/src/main/kotlin/restaurantapp/convention/ModuleBoundaries.kt`) que corre como parte de
-`./gradlew check`/`build`. Falla el build, nombrando el módulo infractor exacto y la
-dependencia prohibida que declaró, en el momento en que cualquier módulo añade una dependencia
-de proyecto fuera de su capa permitida (p. ej. un `feature:*` dependiendo de `data:*`
-directamente).
+The graph above is not merely a convention — `specs/013-enforce-module-boundaries` added a
+`verifyModuleBoundaries` build task (with rules defined once in
+`build-logic/src/main/kotlin/restaurantapp/convention/ModuleBoundaries.kt`) which runs as part of
+`./gradlew check`/`build`. It fails the build, naming the exact offending module and prohibited
+dependency, whenever a module adds a project dependency outside its permitted layer (for example,
+a `feature:*` module directly depending on `data:*`).
 
 ```
 domain
@@ -102,195 +101,192 @@ domain
   ├── presentation (+ commonResources)
   └── feature:* (+ commonResources, core:mvi)
 
-composeApp ── depende de todo lo anterior (único módulo "raíz")
+composeApp ── depends on everything above (the only "root" module)
 ```
 
-## Stack tecnológico
+## Technology stack
 
-| Área | Tecnología |
+| Area | Technology |
 |---|---|
-| Lenguaje | Kotlin |
+| Language | Kotlin |
 | UI | [Compose Multiplatform](https://www.jetbrains.com/lp/compose-multiplatform/) |
-| Inyección de dependencias | [Koin](https://insert-koin.io/) |
-| Concurrencia | Kotlin Coroutines & Flow |
-| Navegación | Navigation3 (`androidx.navigation3`, vía `org.jetbrains.androidx.navigation3`) |
-| Gestión de estado | MVI (Model-View-Intent) |
-| Red | [Ktor Client](https://ktor.io/) (motor OkHttp en Android, Darwin en iOS) |
-| Almacenamiento seguro | [KVault](https://github.com/Liftric/KVault) (Android Keystore / iOS Keychain) |
-| Caché offline | [SQLDelight](https://cashapp.github.io/sqldelight/) — `:core:database` provee el `SqlDriver` de plataforma; cada `:data:*` posee su propio schema |
-| Análisis estático | [detekt](https://detekt.dev/), un único ruleset compartido |
-| Cobertura de código | [Kover](https://github.com/Kotlin/kotlinx-kover), agregada entre módulos |
-| Crash/analítica | Sentry (Android por ahora, `specs/011-crash-analytics-reporting`) |
+| Dependency injection | [Koin](https://insert-koin.io/) |
+| Concurrency | Kotlin Coroutines & Flow |
+| Navigation | Navigation3 (`androidx.navigation3`, via `org.jetbrains.androidx.navigation3`) |
+| State management | MVI (Model-View-Intent) |
+| Networking | [Ktor Client](https://ktor.io/) (OkHttp engine on Android, Darwin on iOS) |
+| Secure storage | [KVault](https://github.com/Liftric/KVault) (Android Keystore / iOS Keychain) |
+| Offline cache | [SQLDelight](https://cashapp.github.io/sqldelight/) — `:core:database` provides the platform `SqlDriver`; every `:data:*` module owns its schema |
+| Static analysis | [detekt](https://detekt.dev/), one shared ruleset |
+| Code coverage | [Kover](https://github.com/Kotlin/kotlinx-kover), aggregated across modules |
+| Crash reporting/analytics | Sentry (Android for now, `specs/011-crash-analytics-reporting`) |
 
-## Calidad de código
+## Code quality
 
-- **Análisis estático** — `./gradlew detekt` corre [detekt](https://detekt.dev/) contra cada
-  módulo con un ruleset compartido (`config/detekt/detekt.yml`), cada módulo mantiene solo su
-  propio fichero de baseline. CI falla el build ante cualquier hallazgo nuevo
-  (`specs/005-static-analysis-ci`).
-- **Límites entre módulos** — forzados en build-time como parte de `./gradlew check`/`build`;
-  ver [Módulos y grafo de dependencias](#módulos-y-grafo-de-dependencias)
+- **Static analysis** — `./gradlew detekt` runs [detekt](https://detekt.dev/) against every
+  module using a shared ruleset (`config/detekt/detekt.yml`); each module only maintains its
+  own baseline file. CI fails the build on any new finding (`specs/005-static-analysis-ci`).
+- **Module boundaries** — enforced at build time as part of `./gradlew check`/`build`; see
+  [Modules and dependency graph](#modules-and-dependency-graph)
   (`specs/013-enforce-module-boundaries`).
-- **Cobertura de código** — `./gradlew koverHtmlReport` (o `koverXmlReport`) agrega la
-  cobertura de línea de todos los módulos con tests en un único informe, publicado como
-  artefacto descargable de CI en cada ejecución (`specs/014-code-coverage-tooling`).
+- **Code coverage** — `./gradlew koverHtmlReport` (or `koverXmlReport`) aggregates line
+  coverage for every module with tests into one report, published as a downloadable CI artifact
+  on every run (`specs/014-code-coverage-tooling`).
 
-CI (`.github/workflows/ci.yml`) corre build + Android lint + tests unitarios, ambos jobs de
-detekt, y el informe de cobertura de Kover en cada push/PR; los jobs de release descritos abajo
-solo arrancan una vez que ese mismo commit ha pasado todos ellos.
+CI (`.github/workflows/ci.yml`) runs build + Android lint + unit tests, both detekt jobs, and
+the Kover coverage report on every push/PR; the release jobs described below only start after the
+same commit has passed all of them.
 
-## Puesta en marcha
+## Getting started
 
-### Requisitos previos
-- Android Studio Ladybug o posterior.
-- Xcode (para desarrollo iOS).
-- Plugin de Kotlin Multiplatform.
+### Prerequisites
+- Android Studio Ladybug or later.
+- Xcode (for iOS development).
+- Kotlin Multiplatform plugin.
 
-### Configuración
+### Configuration
 
-Se fijan vía `gradle.properties`, `-P<key>=...`, o la variable de entorno equivalente — nunca
-commitear valores reales:
+Set these through `gradle.properties`, `-P<key>=...`, or the equivalent environment variable —
+never commit real values:
 
-| Propiedad | Variable de entorno | Obligatoria | Propósito |
+| Property | Environment variable | Required | Purpose |
 |---|---|---|---|
-| `connectapp.environment` | — | No (`debug`) | Entorno activo: `debug`, `staging` o `release`. |
-| `connectapp.authApiBaseUrl.<entorno>` | `CONNECTAPP_AUTH_API_BASE_URL` | Sí | URL base específica del backend; `connectapp.authApiBaseUrl` se mantiene como alternativa genérica. |
-| `connectapp.sentryDsn.<entorno>` | `CONNECTAPP_SENTRY_DSN` | No (Sentry queda sin inicializar sin ella) | DSN específico por entorno para crash/analítica; `connectapp.sentryDsn` se mantiene como alternativa genérica. |
+| `connectapp.environment` | — | No (`debug`) | Active environment: `debug`, `staging`, or `release`. |
+| `connectapp.authApiBaseUrl.<environment>` | `CONNECTAPP_AUTH_API_BASE_URL` | Yes | Environment-specific backend base URL; `connectapp.authApiBaseUrl` remains as a generic fallback. |
+| `connectapp.sentryDsn.<environment>` | `CONNECTAPP_SENTRY_DSN` | No (Sentry remains uninitialized without it) | Environment-specific crash reporting/analytics DSN; `connectapp.sentryDsn` remains as a generic fallback. |
 
-Indica el entorno de forma explícita al generar una variante distinta de `debug`:
+Explicitly specify the environment when building a variant other than `debug`:
 
 ```shell
 ./gradlew :androidApp:assembleStaging -Pconnectapp.environment=staging
 ```
 
-### Build y ejecución
+### Build and run
 
-**Android** — desde Android Studio, configuración de ejecución `androidApp`; o por terminal:
+**Android** — use the `androidApp` run configuration in Android Studio, or run:
 ```shell
 ./gradlew :androidApp:assembleDebug
 ```
 
-**iOS** — abre el directorio `iosApp` en Xcode y ejecuta el proyecto (usa el Run Script
-`Compile Kotlin Framework`, que invoca `./gradlew :composeApp:embedAndSignAppleFrameworkForXcode`
-automáticamente); o la configuración de ejecución `iosApp` en Android Studio si está
-configurada.
+**iOS** — open the `iosApp` directory in Xcode and run the project (it uses the `Compile Kotlin
+Framework` Run Script, which automatically invokes
+`./gradlew :composeApp:embedAndSignAppleFrameworkForXcode`); or use the `iosApp` run
+configuration in Android Studio if it is configured.
 
-## Pipeline de release
+## Release pipeline
 
-Empujar un tag que matchee `v*.*.*` (p. ej. `v1.4.2`) dispara los jobs de release de
-`.github/workflows/ci.yml` — solo después de que ese mismo commit haya pasado ya los jobs de
-build/lint/test/detekt existentes. Requiere estos secretos de repositorio (Settings → Secrets
-and variables → Actions — ver `specs/012-release-pipeline-automation/data-model.md`):
+Pushing a tag matching `v*.*.*` (for example, `v1.4.2`) triggers the release jobs in
+`.github/workflows/ci.yml` — only after that same commit has passed the existing
+build/lint/test/detekt jobs. It requires these repository secrets (Settings → Secrets and
+variables → Actions — see `specs/012-release-pipeline-automation/data-model.md`):
 
-| Secreto | Plataforma | Contiene |
+| Secret | Platform | Contains |
 |---|---|---|
-| `ANDROID_KEYSTORE_BASE64` | Android | El `.jks`/`.keystore` de firma, en base64 |
-| `ANDROID_KEYSTORE_PASSWORD` | Android | Password del keystore |
-| `ANDROID_KEY_ALIAS` | Android | Alias de la clave |
-| `ANDROID_KEY_PASSWORD` | Android | Password de la clave |
-| `IOS_CERTIFICATE_BASE64` | iOS | Certificado de distribución de Apple (`.p12`), en base64 |
-| `IOS_CERTIFICATE_PASSWORD` | iOS | Password del `.p12` |
-| `IOS_PROVISIONING_PROFILE_BASE64` | iOS | `.mobileprovision`, en base64 |
-| `IOS_TEAM_ID` | iOS | Team ID de Apple Developer |
+| `ANDROID_KEYSTORE_BASE64` | Android | Signing `.jks`/`.keystore`, Base64-encoded |
+| `ANDROID_KEYSTORE_PASSWORD` | Android | Keystore password |
+| `ANDROID_KEY_ALIAS` | Android | Key alias |
+| `ANDROID_KEY_PASSWORD` | Android | Key password |
+| `IOS_CERTIFICATE_BASE64` | iOS | Apple distribution certificate (`.p12`), Base64-encoded |
+| `IOS_CERTIFICATE_PASSWORD` | iOS | `.p12` password |
+| `IOS_PROVISIONING_PROFILE_BASE64` | iOS | `.mobileprovision`, Base64-encoded |
+| `IOS_TEAM_ID` | iOS | Apple Developer Team ID |
 
-Sin ellos, el job de release correspondiente falla inmediatamente nombrando el secreto que
-falta — nunca cae en un build roto/sin firmar.
+Without them, the corresponding release job immediately fails and names the missing secret — it
+never falls back to a broken or unsigned build.
 
 ## Troubleshooting
 
-Problemas reales encontrados trabajando en este repo y cómo se resolvieron.
+Real issues encountered while working on this repository, and how they were resolved.
 
-### `Timeout waiting to lock execution history cache` al arrancar Gradle
+### `Timeout waiting to lock execution history cache` when starting Gradle
 
-**Síntoma**: Gradle falla al iniciar con
-`Timeout waiting to lock execution history cache (.../executionHistory)`, señalando un
-`Owner PID` distinto al proceso actual.
+**Symptom**: Gradle fails to start with
+`Timeout waiting to lock execution history cache (.../executionHistory)`, pointing to an
+`Owner PID` different from the current process.
 
-**Causa**: un demonio de Gradle huérfano (a menudo lanzado por Android Studio) sigue vivo y
-mantiene el lock.
+**Cause**: an orphaned Gradle daemon (often started by Android Studio) is still running and
+holds the lock.
 
 **Fix**:
 ```shell
-./gradlew --stop      # detiene los daemons de forma ordenada
-./gradlew --status     # confirma que quedan STOPPED
-# si el proceso sigue en `ps` tras --stop, es seguro matarlo (ya está marcado STOPPED)
+./gradlew --stop      # stops daemons gracefully
+./gradlew --status    # confirms they are STOPPED
+# If the process remains in `ps` after --stop, it is safe to kill (it is already marked STOPPED)
 kill <PID>
 ```
 
-### iOS: `Undefined symbol: _sqlite3_bind_blob` (y símbolos `_sqlite3_*` similares) al enlazar en Xcode
+### iOS: `Undefined symbol: _sqlite3_bind_blob` (and similar `_sqlite3_*` symbols) when linking in Xcode
 
-**Síntoma**: el framework `ComposeApp` compila bien vía `./gradlew
-:composeApp:linkDebugFrameworkIosSimulatorArm64`, pero Xcode falla al enlazar el `.app` final
-con símbolos `_sqlite3_*` indefinidos — solo al construir *desde Xcode*, no desde Gradle solo.
+**Symptom**: the `ComposeApp` framework compiles successfully with `./gradlew
+:composeApp:linkDebugFrameworkIosSimulatorArm64`, but Xcode fails while linking the final `.app`
+with undefined `_sqlite3_*` symbols — only when building *from Xcode*, not with Gradle alone.
 
-**Causa raíz**: `composeApp`/`core:database`/`data:auth`/`data:orders` construyen su framework
-iOS como **framework estático** (`isStatic = true`). Con un framework estático, el flag
-`-lsqlite3` en `linkerOpts` (lado Gradle, necesario porque SQLDelight's native-driver /
-touchlab-sqliter enlaza contra el `libsqlite3` del sistema) solo queda registrado como una
-pista de auto-enlace *dentro* del framework — Xcode necesita recogerla explícitamente, y este
-proyecto no tenía ningún `OTHER_LDFLAGS` ni fase "Link Binary With Libraries" en el
-`.xcodeproj` que lo hiciera.
+**Root cause**: `composeApp`/`core:database`/`data:auth`/`data:orders` build their iOS framework
+as a **static framework** (`isStatic = true`). With a static framework, the `-lsqlite3` flag in
+`linkerOpts` (on the Gradle side, required because SQLDelight's native driver / touchlab-sqliter
+links against the system `libsqlite3`) is only retained as an auto-linking hint *inside* the
+framework — Xcode must explicitly pick it up, and this project did not have an `OTHER_LDFLAGS`
+entry or a "Link Binary With Libraries" phase in the `.xcodeproj` to do so.
 
-**Fix**: añadir `-lsqlite3` a `OTHER_LDFLAGS` en las configuraciones Debug y Release del target
-`iosApp`, en `iosApp/iosApp.xcodeproj/project.pbxproj`.
+**Fix**: add `-lsqlite3` to `OTHER_LDFLAGS` in the Debug and Release configurations of the
+`iosApp` target, in `iosApp/iosApp.xcodeproj/project.pbxproj`.
 
-Si el error persiste tras aplicar el fix, sospecha de caché stale: limpia
-`~/Library/Developer/Xcode/DerivedData/<proyecto>-*` y ejecuta `./gradlew clean` antes de
-reconstruir en Xcode.
+If the error persists after applying the fix, suspect a stale cache: clean
+`~/Library/Developer/Xcode/DerivedData/<project>-*` and run `./gradlew clean` before rebuilding
+in Xcode.
 
-### Un placeholder `%s` en `strings.xml` no se sustituye (se ve el `%s` literal en pantalla)
+### A `%s` placeholder in `strings.xml` is not replaced (the literal `%s` appears on screen)
 
-**Síntoma**: un string con formato como `"Has pulsado en %s"` se muestra tal cual, sin
-sustituir el argumento — en Android y en iOS por igual (código compartido, mismo
-comportamiento en ambas plataformas).
+**Symptom**: a formatted string such as `"You clicked %s"` is displayed as-is, without
+substituting the argument — on both Android and iOS (shared code, same behavior on both
+platforms).
 
-**Causa raíz**: la librería `org.jetbrains.compose.resources` (compartida, no la
-`androidx.compose.ui.res` nativa de Android) implementa su propio formateador de strings, que
-**solo reconoce placeholders posicionales**:
+**Root cause**: the shared `org.jetbrains.compose.resources` library (not Android's native
+`androidx.compose.ui.res`) implements its own string formatter, which **only recognizes
+positional placeholders**:
 ```kotlin
 // components-resources, StringResourcesUtils.kt
 private val SimpleStringFormatRegex = Regex("""%(\d+)\$[ds]""")
 ```
-Un `%s` sin índice nunca hace match con ese regex, así que nunca se sustituye.
+A `%s` without an index never matches that regex, so it is never substituted.
 
-**Fix**: usar siempre `%1$s`, `%2$d`, etc. (con índice explícito) en cualquier
-`composeResources/values*/strings.xml` que se consuma vía `stringResource(resource, *args)`.
+**Fix**: always use `%1$s`, `%2$d`, etc. (with an explicit index) in any
+`composeResources/values*/strings.xml` consumed through `stringResource(resource, *args)`.
 
-### iOS: transiciones de pantalla bruscas / con solapamiento visual
+### iOS: abrupt screen transitions / visual overlap
 
-**Síntoma**: en Android, `NavDisplay` (Navigation3) anima suavemente entre pantallas; en iOS
-el cambio es un corte brusco, a veces con ambas pantallas visibles un frame.
+**Symptom**: on Android, `NavDisplay` (Navigation3) animates smoothly between screens; on iOS,
+the change is abrupt, sometimes with both screens visible for one frame.
 
-**Causa raíz (confirmada)**: el ajuste de accesibilidad **"Reducir movimiento"** activado en
-el simulador/dispositivo iOS pone a `0` el factor de escala de duración de animación
-(`MotionDurationScaleImpl` lee `UIAccessibilityIsReduceMotionEnabled()`), lo que anula la
-duración de *todas* las animaciones de Compose Multiplatform en iOS — incluidas las
-transiciones por defecto de `NavDisplay` (que ya vienen con un slide + efecto "veil" de 500ms
-específico para iOS) y los `ModalBottomSheet`. Bug conocido y reportado upstream: JetBrains
-YouTrack **CMP-10284**.
+**Root cause (confirmed)**: enabling the **"Reduce Motion"** accessibility setting on the iOS
+simulator/device sets the animation-duration scale factor to `0`
+(`MotionDurationScaleImpl` reads `UIAccessibilityIsReduceMotionEnabled()`), eliminating the
+duration of *all* Compose Multiplatform animations on iOS — including the default `NavDisplay`
+transitions (which already include an iOS-specific 500 ms slide + "veil" effect) and
+`ModalBottomSheet`. This is a known upstream issue: JetBrains YouTrack **CMP-10284**.
 
-**Mitigación aplicada en este proyecto**: `presentation/.../MainScreen.kt` muestra un loader de
-pantalla completa (`CircularProgressIndicator` sobre fondo opaco) durante ~1s tras cada cambio
-de ruta, **solo en iOS** (`platform() == "iOS"`), para enmascarar el corte independientemente
-del ajuste del sistema. Android no se toca — ya animaba correctamente.
+**Mitigation applied in this project**: `presentation/.../MainScreen.kt` displays a full-screen
+loader (`CircularProgressIndicator` over an opaque background) for ~1s after each route change,
+**only on iOS** (`platform() == "iOS"`), masking the abrupt transition regardless of the system
+setting. Android is untouched — it already animated correctly.
 
-**No forzar/ignorar el ajuste por código**: "Reducir movimiento" es una preferencia de
-accesibilidad legítima de usuarios reales; no se debe deshabilitar mediante trucos de
-animación que la contradigan.
+**Do not force or ignore this setting in code**: "Reduce Motion" is a legitimate accessibility
+preference for real users; it should not be disabled through animation workarounds that
+contradict it.
 
-## Glosario de specs
+## Specs glossary
 
-Este repo usa una convención `specs/NNN-nombre-descriptivo` para trazar por qué existe cada
-pieza de infraestructura. Referencias mencionadas en esta página:
+This repository uses a `specs/NNN-descriptive-name` convention to trace why each infrastructure
+piece exists. References mentioned on this page:
 
-| Spec | Qué introdujo |
+| Spec | What it introduced |
 |---|---|
-| `002-feature-modularization` | Separación inicial en módulos por feature |
-| `003-decentralize-domain-data-di` | DI declarada por cada `data:*`/`feature:*`, no centralizada |
-| `005-static-analysis-ci` | detekt + baseline por módulo en CI |
-| `007-persist-apply-appearance-notifications` | Persistencia de dark mode / notificaciones |
-| `008`–`014` | 8 módulos iOS-targeting adicionales (`core:*`, `data:analytics`, `feature:edit_profile`, `feature:privacy_policy`) |
-| `011-crash-analytics-reporting` | Integración de Sentry, opt-in |
-| `012-release-pipeline-automation` | Pipeline de release firmado Android/iOS por tag |
-| `013-enforce-module-boundaries` | Tarea `verifyModuleBoundaries` |
-| `014-code-coverage-tooling` | Agregación de cobertura con Kover |
+| `002-feature-modularization` | Initial split into feature modules |
+| `003-decentralize-domain-data-di` | DI declared by each `data:*`/`feature:*` module, not centralized |
+| `005-static-analysis-ci` | detekt + per-module baseline in CI |
+| `007-persist-apply-appearance-notifications` | Dark mode / notification persistence |
+| `008`–`014` | 8 additional iOS-targeting modules (`core:*`, `data:analytics`, `feature:edit_profile`, `feature:privacy_policy`) |
+| `011-crash-analytics-reporting` | Opt-in Sentry integration |
+| `012-release-pipeline-automation` | Tag-triggered signed Android/iOS release pipeline |
+| `013-enforce-module-boundaries` | `verifyModuleBoundaries` task |
+| `014-code-coverage-tooling` | Kover coverage aggregation |
